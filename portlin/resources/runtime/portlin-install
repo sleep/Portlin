@@ -589,6 +589,8 @@ def plan_install(
         return plan_github_zip(entry, ctx, asset_url or "<latest release asset>")
     if entry.kind == "release-bin":
         return plan_release_bin(entry, ctx, asset_url or "<latest release asset>")
+    if entry.kind == "url-bin":
+        return plan_release_bin(entry, ctx, entry.url)
     if entry.kind == "npm-bin":
         return plan_npm_bin(entry, ctx, asset_url or "<newest release tarball>",
                             asset_sha512 or "<its sha512>")

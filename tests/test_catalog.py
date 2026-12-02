@@ -28,7 +28,7 @@ REQUESTED = [
     "vscode", "docker", "tailscale", "syncthing", "wireshark",
     "vlc", "libreoffice", "gimp", "obs-studio", "thunderbird", "keepassxc",
     "signal", "telegram", "discord",
-    "ffmpeg", "yt-dlp", "gallery-dl", "handbrake", "kleopatra", "veracrypt", "php", "jd-gui", "ghidra",
+    "ffmpeg", "yt-dlp", "gallery-dl", "sing-box", "hotspot-tools", "wlan-socks", "handbrake", "kleopatra", "veracrypt", "php", "jd-gui", "ghidra",
     "nmap", "metasploit", "sqlmap", "web-scanners", "password-crackers", "impacket",
     "recon-tools", "packet-tools", "mitm-tools", "wifi-tools", "radare2", "apktool",
     "debuggers", "binary-tools", "pwntools", "binwalk", "hex-editors", "forensics-tools",

@@ -429,6 +429,25 @@ class TestReleaseZips:
         assert (opt / "README.md").is_file()
 
 
+class TestUrlBinaries:
+    """One executable from a fixed URL, for a project with no releases."""
+
+    def test_it_downloads_the_entrys_url_and_installs_it_on_path(self, tool, catalog, ctx):
+        entry = catalog.by_id("wlan-socks")
+        download = "/var/cache/portlin/downloads/wlan-socks.bin"
+        assert argvs(tool.plan_install(entry, ctx)) == [
+            tool.curl_argv(entry.url, download),
+            ("install", "-m", "0755", download, "/usr/local/bin/wlan-socks"),
+        ]
+
+    def test_no_release_is_looked_up(self, tool):
+        assert "url-bin" not in tool.RELEASE_KINDS
+
+    def test_removal_takes_the_executable_away(self, tool, catalog, ctx):
+        entry = catalog.by_id("wlan-socks")
+        assert tool.plan_remove(entry, ctx, None)[0].remove == ("/usr/local/bin/wlan-socks",)
+
+
 class TestReleaseBinaries:
     """One executable from a forge's latest release, put on PATH."""
 

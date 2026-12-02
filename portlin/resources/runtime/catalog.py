@@ -22,6 +22,8 @@ npm-bin      one executable from the newest release of one major version of
 release-bin  one executable attached to the latest release on GitHub or
              Codeberg, installed into /usr/local/bin
 tarball-opt  a tarball unpacked under /opt, with a generated menu entry
+url-bin      one executable at a fixed URL, installed into /usr/local/bin,
+             for a project that publishes a script but no releases
 user-script  the vendor's installer script, run as the user, into their home
 
 Every kind but user-script needs root and goes through pkexec. user-script
@@ -43,14 +45,14 @@ from pathlib import Path
 
 KINDS = (
     "apt", "apt-repo", "deb-url", "github-deb", "github-zip-opt", "npm-bin", "release-bin",
-    "tarball-opt", "user-script",
+    "tarball-opt", "url-bin", "user-script",
 )
 PRIVILEGED_KINDS = frozenset(
     {"apt", "apt-repo", "deb-url", "github-deb", "github-zip-opt", "npm-bin", "release-bin",
-     "tarball-opt"}
+     "tarball-opt", "url-bin"}
 )
 # The kinds that put one executable at bin_path and nothing else.
-BIN_KINDS = frozenset({"npm-bin", "release-bin"})
+BIN_KINDS = frozenset({"npm-bin", "release-bin", "url-bin"})
 USER_KINDS = frozenset({"user-script"})
 
 # Display order. Drivers last: it is the page that talks about this machine
@@ -80,7 +82,7 @@ ENTRY_ID = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 KEYRING_DIRS = ("/usr/share/keyrings/", "/etc/apt/keyrings/")
 SOURCES_DIR = "/etc/apt/sources.list.d/"
 NPM_REGISTRY = "https://registry.npmjs.org/"
-# Where a release-bin or npm-bin entry's executable goes: on PATH for everyone, and
+# Where a BIN_KINDS entry's executable goes: on PATH for everyone, and
 # ahead of /usr/bin, so it wins over any older Debian package of the same tool.
 BIN_DIR = "/usr/local/bin/"
 DASHES = "–—"
@@ -953,6 +955,53 @@ ENTRIES: tuple[Entry, ...] = (
             "out and in for that to take effect."
         ),
     ),
+    Entry(
+        id="sing-box",
+        name="sing-box",
+        summary="A universal proxy platform, from SagerNet's own repository",
+        category="Networking",
+        kind="apt-repo",
+        packages=("sing-box",),
+        repo=Repo(
+            key_url="https://sing-box.app/gpg.key",
+            keyring_path="/etc/apt/keyrings/sagernet.asc",
+            sources_line=(
+                "deb [signed-by=/etc/apt/keyrings/sagernet.asc] https://deb.sagernet.org/ * *"
+            ),
+            sources_path="/etc/apt/sources.list.d/sagernet.list",
+        ),
+        check=dpkg("sing-box"),
+        homepage="https://sing-box.sagernet.org/",
+    ),
+    Entry(
+        id="hotspot-tools",
+        name="Wi-Fi hotspot tools",
+        summary="hostapd, dnsmasq, iw and nftables, for running an access point",
+        category="Networking",
+        kind="apt",
+        packages=("hostapd", "dnsmasq-base", "iw", "nftables"),
+        check=dpkg("hostapd"),
+        homepage="https://w1.fi/hostapd/",
+    ),
+    Entry(
+        id="wlan-socks",
+        name="wlan-socks",
+        summary="A Wi-Fi hotspot whose clients go out through a SOCKS5 proxy",
+        category="Networking",
+        kind="url-bin",
+        # The project publishes no releases: the script on main is the program.
+        url="https://raw.githubusercontent.com/sleep/wlan-socks-linux/main/wlan-socks",
+        bin_path="/usr/local/bin/wlan-socks",
+        requires=("sing-box", "hotspot-tools"),
+        check=path("/usr/local/bin/wlan-socks"),
+        homepage="https://github.com/sleep/wlan-socks-linux",
+        notes=(
+            "sing-box and the hotspot tools are installed first if they are missing. Find "
+            "your Wi-Fi interface with iw dev, then run: sudo wlan-socks --wifi INTERFACE "
+            "--ssid NAME --proxy 'host:port:user:pass'. Ctrl+C stops the hotspot and "
+            "removes its firewall rules. Run wlan-socks --help for the other options."
+        ),
+    ),
     # -- Development -------------------------------------------------------
     Entry(
         id="vscode",
@@ -1787,6 +1836,9 @@ def validate(entries: tuple[Entry, ...] = ENTRIES) -> list[str]:
                 problem(entry, "npm-bin entries name the major version to install")
             if not entry.npm_member or not entry.npm_member.startswith("package/"):
                 problem(entry, "npm-bin entries name their executable under package/")
+        elif entry.kind == "url-bin":
+            if not entry.url:
+                problem(entry, "url-bin entries carry a url")
         elif entry.kind == "tarball-opt":
             if not entry.url:
                 problem(entry, "tarball-opt entries carry a url")
