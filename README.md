@@ -19,6 +19,50 @@ Wi-Fi, security, appearance, drivers, services, and growing the system to fill t
   <img src="https://github.com/sleep/Portlin/releases/download/v0.1.0/portlin-desktop.png" alt="The portlin Xfce desktop with a terminal and the Software app open" width="900">
 </p>
 
+## Install from the desktop
+
+Portlin Installer writes a prebuilt Portlin `.img` to an external drive from macOS, Windows,
+or Linux. The desktop packages bundle Python and Tk. Extract the archive for your OS and
+architecture, then launch `Portlin Installer.app`, `Portlin Installer.exe`, or `portlin-installer`.
+On Windows and Linux, keep the executable with its `_internal` folder.
+
+Choose the image and target drive, review its model and capacity, then type its device path
+to confirm erasing it. The installer writes the image and reads it back to verify the result.
+On Windows, approve the UAC prompt at launch and close any files open on the target drive.
+On macOS, the installer requests authorization when you start the write, unmounts the target,
+and ejects it after verification. On Linux, unmount the target’s volumes before refreshing.
+The Linux installer uses `lsblk`, `pkexec`, and a desktop PolicyKit authentication agent.
+
+The installer shows the selected image's Portlin version, source commit and build time; the
+installer's own version is under About. Options (Portlin Installer > Settings on macOS) presets
+first-boot answers: computer name, name and username, keyboard, language, time zone, and a Wi-Fi
+network. They are written to `portlin/setup.json` on the drive's ESP, the wizard offers them as its
+defaults, and it clears them, Wi-Fi password included, once setup finishes. Options also turn off
+read-back verification or, on macOS, ejecting. The installer opens the newest Portlin image it
+finds in `out/` or Downloads; Use latest returns to it after choosing another.
+
+Use a drive at least as large as the image with 512-byte logical sectors. Boot the finished
+drive on an x86-64 PC. Portlin’s first-boot wizard can grow the system to fill the drive.
+
+### Build the desktop installer
+
+Run these commands on the OS and architecture you want to build for. Use Python 3.11 or newer
+with Tk and, on Linux, the Python shared library and `binutils`.
+
+```sh
+python -m pip install -r scripts/installer-requirements.txt
+python scripts/build-installer.py
+```
+
+The build writes the runnable package and a distribution archive to `dist/installer/`.
+The [Build Portlin Installer workflow](.github/workflows/build-installer.yml) produces separate
+archives for Apple Silicon and Intel Macs, x86-64 Windows, and x86-64 and ARM64 Linux.
+macOS builds use ad-hoc signing by default. Windows builds use an administrator manifest.
+
+To run from source during development, use `python -m portlin.installer out/portlin.img`
+from the checkout. Run it from an administrator terminal on Windows. `make image` produces
+`out/portlin.img`.
+
 ## Requirements
 
 x86_64 Linux host, root, and these packages:

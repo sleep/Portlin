@@ -1,0 +1,52 @@
+name: Build Portlin Installer
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/build-installer.yml
+      - portlin/flash.py
+      - portlin/installer.py
+      - portlin/layout.py
+      - portlin/windows_flash.py
+      - scripts/build-installer.py
+      - scripts/installer_entry.py
+      - scripts/installer-requirements.txt
+      - tests/test_flash.py
+      - tests/test_windows_flash.py
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            name: macos-arm64
+          - runner: macos-15-intel
+            name: macos-x86_64
+          - runner: windows-2025
+            name: windows-x86_64
+          - runner: ubuntu-22.04
+            name: linux-x86_64
+          - runner: ubuntu-22.04-arm
+            name: linux-arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y tk
+      - run: python -m pip install -r scripts/installer-requirements.txt pytest==8.3.4
+      - run: python -m pytest tests/test_flash.py tests/test_windows_flash.py
+      - run: python scripts/build-installer.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portlin-installer-${{ matrix.name }}
+          path: dist/installer/portlin-installer-${{ matrix.name }}.*
+          if-no-files-found: error

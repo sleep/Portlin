@@ -1635,3 +1635,31 @@ class TestSudoPasswordChoice:
         for required, words in ((True, "asks for a password"), (False, "never asks")):
             groups = dict((k, v) for k, _, v in fb.summary_groups(summary_state(fb, sudo_password=required)))
             assert f"sudo {words}" in groups["security"]
+
+
+class TestPreseed:
+    def slot(self, tmp_path, fb, preseed):
+        path = tmp_path / "setup.json"
+        data = json.dumps({"portlin_slot": "setup-v1", "build": {"version": "1"}, "preseed": preseed}).encode()
+        path.write_bytes(data + b" " * (fb.SETUP_SLOT_SIZE - 1 - len(data)) + b"\n")
+        return path
+
+    def test_answers_from_the_installer_become_the_defaults(self, tmp_path):
+        fb = load_wizard()
+        state = fb.State()
+        fb.load_preseed(state, self.slot(tmp_path, fb, {"hostname": "box", "username": "sam", "keyboard": "gb"}))
+        assert (state.hostname, state.username, state.layout) == ("box", "sam", "gb")
+
+    def test_invalid_names_are_left_for_the_wizard_to_ask(self, tmp_path):
+        fb = load_wizard()
+        state = fb.State()
+        fb.load_preseed(state, self.slot(tmp_path, fb, {"hostname": "-bad-", "username": "Root"}))
+        assert (state.hostname, state.username) == ("", "")
+
+    def test_clearing_drops_the_answers_and_keeps_size_and_build(self, tmp_path):
+        fb = load_wizard()
+        path = self.slot(tmp_path, fb, {"wifi_password": "secret123"})
+        fb.clear_preseed(path)
+        assert path.stat().st_size == fb.SETUP_SLOT_SIZE
+        assert b"secret123" not in path.read_bytes()
+        assert fb.read_setup_slot(path)["build"] == {"version": "1"}

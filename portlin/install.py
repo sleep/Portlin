@@ -24,6 +24,7 @@ from . import package as pkg
 from .chroot import Chroot
 from .config import WriteConfig
 from .errors import TargetError
+from .flash import SETUP_SLOT_PATH, render_setup_slot
 from .layout import (
     ROLE_BIOS,
     LABEL_BOOT,
@@ -401,6 +402,26 @@ def _write_target_config(
         templates.render_os_release_extra(__version__, commit),
     )
     _install_boot_theme(runner, mountpoint, commit)
+    _install_setup_slot(runner, mountpoint, commit, cfg.encrypt)
+
+
+def _install_setup_slot(runner: Runner, mountpoint: Path, commit: str, encrypted: bool) -> None:
+    """Reserve the ESP file the desktop installer reads build details from and fills with setup answers.
+
+    Written directly rather than through write_file, whose chmod a vfat mount refuses.
+    """
+    build = {
+        "version": __version__,
+        "commit": commit,
+        "built": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "encrypted": encrypted,
+    }
+    path = mountpoint / "boot/efi" / SETUP_SLOT_PATH
+    runner.commands.append(["write-file", str(path)])
+    if runner.dry_run:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(render_setup_slot(build))
 
 
 def _install_boot_theme(runner: Runner, mountpoint: Path, commit: str) -> None:

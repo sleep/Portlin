@@ -20,6 +20,7 @@ dependencies = []
 
 [project.scripts]
 portlin = "portlin.cli:main"
+portlin-installer = "portlin.installer:main"
 
 [tool.setuptools]
 packages = ["portlin"]
