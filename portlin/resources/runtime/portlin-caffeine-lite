@@ -252,8 +252,13 @@ class Holder:
             _write_atomically(self.directory / "state.json", json.dumps(state))
         except OSError:
             pass
-        subprocess.run(["pkill", f"-RTMIN+{WAYBAR_SIGNAL}", "-u", str(os.getuid()), "-x", "waybar"],
-                       check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        # Waybar reads state.json on startup. Until it installs its handler,
+        # the refresh signal would terminate it.
+        subprocess.run(
+            ["pkill", "--require-handler", f"-RTMIN+{WAYBAR_SIGNAL}",
+             "-u", str(os.getuid()), "-x", "waybar"],
+            check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
 
     def timeout(self, now: float) -> float:
         if self.settings.active and self.settings.deadline:

@@ -178,6 +178,20 @@ class TestTheMenu:
 
 
 class TestThePanel:
+    def test_publishing_only_signals_waybar_after_it_installs_a_handler(self, holder, lite, monkeypatch):
+        calls = []
+
+        def record_refresh(argv, **kwargs):
+            calls.append((argv, json.loads((holder.directory / "state.json").read_text())))
+
+        monkeypatch.setattr(lite.subprocess, "run", record_refresh)
+        holder.publish()
+        assert calls == [(
+            ["pkill", "--require-handler", f"-RTMIN+{lite.WAYBAR_SIGNAL}",
+             "-u", str(lite.os.getuid()), "-x", "waybar"],
+            {"active": False, "deadline": None},
+        )]
+
     def test_the_icon_follows_the_holder_not_the_saved_restore_state(self, lite, tmp_path, capsys):
         # load_settings answers what a new session starts as; the panel has
         # to show what this one is doing.
