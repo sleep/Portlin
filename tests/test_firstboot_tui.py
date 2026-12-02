@@ -1164,13 +1164,14 @@ class TestConsoleFont:
         size_file = tmp_path / "virtual_size"
         size_file.write_text(f"{size}\n")
         font = fb.console_font(size_file, fonts)
-        return font and font.name
+        return font and " ".join([*font[:-1], Path(font[-1]).name])
 
     @pytest.mark.parametrize("size, font", [
-        ("3840,2160", "Uni2-TerminusBold32x16.psf.gz"),
-        ("3200,1800", "Uni2-TerminusBold24x12.psf.gz"),
-        ("2560,1440", "Uni2-TerminusBold20x10.psf.gz"),
-        ("1920,1200", None),
+        ("3840,2160", "-d Uni2-TerminusBold20x10.psf.gz"),
+        ("3200,1800", "Uni2-TerminusBold32x16.psf.gz"),
+        ("2560,1600", "Uni2-TerminusBold28x14.psf.gz"),
+        ("2560,1440", "Uni2-TerminusBold24x12.psf.gz"),
+        ("1920,1200", "Uni2-TerminusBold22x11.psf.gz"),
         ("1920,1080", None),
         ("1366,768", None),
     ])
@@ -1179,7 +1180,7 @@ class TestConsoleFont:
 
     def test_it_falls_back_to_the_regular_face(self, fb, tmp_path, fonts):
         (fonts / "Uni2-TerminusBold32x16.psf.gz").unlink()
-        assert self.pick(fb, tmp_path, fonts, "3840,2160") == "Uni2-Terminus32x16.psf.gz"
+        assert self.pick(fb, tmp_path, fonts, "3200,1800") == "Uni2-Terminus32x16.psf.gz"
 
     def test_no_framebuffer_or_fonts_leaves_the_kernel_font(self, fb, tmp_path, fonts):
         assert fb.console_font(tmp_path / "missing", fonts) is None
@@ -1189,7 +1190,7 @@ class TestConsoleFont:
     def test_the_font_is_set_before_curses_starts(self):
         source = WIZARD.read_text()
         body = source[source.index("def claim_console"):source.index("def log(")]
-        assert 'attempt(["setfont", str(font)])' in body
+        assert 'attempt(["setfont", *font])' in body
         main_body = source[source.index("def main()"):]
         assert main_body.index("claim_console(True)") < main_body.index("ui.start()")
 

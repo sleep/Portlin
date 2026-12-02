@@ -51,6 +51,11 @@ STASH_KEYSCRIPT_OPTION = "keyscript=/lib/cryptsetup/scripts/portlin-stash-passph
 CRYPTTAB_BOOT_MARKER = "after boot-time encryption"
 LOG = Path("/var/log/portlin-firstboot.log")
 WEAR_CONFIG = Path("/etc/portlin/wear.conf")
+# Answers the desktop installer wrote to the ESP. Fixed-size and space-padded,
+# so it is rewritten at the same length; keep in sync with portlin/flash.py.
+SETUP_SLOT = Path("/boot/efi/portlin/setup.json")
+SETUP_SLOT_SIZE = 4096
+PRESEED_KEYS = ("keyboard", "locale", "timezone", "hostname", "full_name", "username")
 # Where a waiver of the sudo password prompt is written, and the rule it holds.
 # The name carries no dot on purpose: sudo ignores files in sudoers.d whose
 # names contain one, which is also what keeps the draft in apply_sudo_password
@@ -524,28 +529,31 @@ CONSOLE_FONTS = Path("/usr/share/consolefonts")
 TERMINUS_SIZES = [(32, 16), (28, 14), (24, 12), (22, 11), (20, 10), (18, 10)]
 
 
-def console_font(size_file: Path = FRAMEBUFFER_SIZE, fonts: Path = CONSOLE_FONTS) -> Path | None:
-    """The console font that keeps setup legible on this screen, if a change is due.
+def console_font(size_file: Path = FRAMEBUFFER_SIZE, fonts: Path = CONSOLE_FONTS) -> list[str] | None:
+    """The setfont arguments that keep setup legible on this screen, if a change is due.
 
-    Scaled the way a desktop scales: 8x16 at 1080 lines and proportionally
-    taller from there, so 1440 gets 20 or 22 pixels and 2160 gets 32. None
-    when the screen is 1080 lines or fewer, or its size or the fonts cannot be
-    found, which leaves the kernel's font in place.
+    A quarter larger than a desktop would scale it, since the console is read
+    from further back than a browser: 20 pixel rows per 1080 lines, so 1440
+    gets 24 and 2160 gets 40. Past the largest Terminus, setfont -d doubles a
+    smaller one. None when the screen is 1080 lines or fewer, or its size or
+    the fonts cannot be found, which leaves the kernel's font in place.
     """
     try:
         _width, height = (int(n) for n in size_file.read_text().strip().split(","))
     except (OSError, ValueError):
         return None
-    wanted = 16 * height // 1080
-    if wanted <= 16:
+    if height <= 1080:
         return None
-    for glyph_height, glyph_width in TERMINUS_SIZES:
-        if glyph_height > wanted:
+    wanted = 20 * height // 1080
+    choices = [(h * 2, h, w, True) for h, w in TERMINUS_SIZES] + [(h, h, w, False) for h, w in TERMINUS_SIZES]
+    # A native glyph beats a doubled one of the same height; doubling is blockier.
+    for drawn, glyph_height, glyph_width, double in sorted(choices, key=lambda c: (-c[0], c[3])):
+        if drawn > wanted:
             continue
         for face in ("TerminusBold", "Terminus"):
             path = fonts / f"Uni2-{face}{glyph_height}x{glyph_width}.psf.gz"
             if path.exists():
-                return path
+                return ["-d", str(path)] if double else [str(path)]
     return None
 
 
@@ -591,7 +599,7 @@ def claim_console(quiet: bool) -> None:
         # tty1 just as well.
         font = console_font()
         if font is not None:
-            attempt(["setfont", str(font)])
+            attempt(["setfont", *font])
     attempt(["setterm", "--msg", "off" if quiet else "on"])
     try:
         # SIGRTMIN+21 disables systemd's console status output, +20 re-enables it.
@@ -1615,6 +1623,45 @@ class State:
         self.reboot = False
         self.upgraded = False
         self.warnings: list[str] = []
+        self.preseed: dict = {}
+        self.preseed_wifi_tried = False
+
+
+def read_setup_slot(path: Path = SETUP_SLOT) -> dict | None:
+    try:
+        slot = json.loads(path.read_bytes())
+    except (OSError, ValueError):
+        return None
+    return slot if isinstance(slot, dict) and slot.get("portlin_slot") == "setup-v1" else None
+
+
+def load_preseed(state: State, path: Path = SETUP_SLOT) -> None:
+    slot = read_setup_slot(path)
+    preseed = slot.get("preseed") if slot else None
+    if not isinstance(preseed, dict):
+        return
+    state.preseed = {key: value for key, value in preseed.items() if isinstance(value, str) and value}
+    state.layout = state.preseed.get("keyboard", "")
+    state.locale = state.preseed.get("locale", "")
+    state.timezone = state.preseed.get("timezone", "")
+    hostname = state.preseed.get("hostname", "")
+    state.hostname = hostname if HOSTNAME_RE.match(hostname) else ""
+    state.full_name = state.preseed.get("full_name", "")
+    username = state.preseed.get("username", "")
+    state.username = username if USERNAME_RE.match(username) else ""
+
+
+def clear_preseed(path: Path = SETUP_SLOT) -> None:
+    """Drop the answers, the Wi-Fi password among them, and keep the build details."""
+    slot = read_setup_slot(path)
+    if not slot or not slot.get("preseed"):
+        return
+    slot["preseed"] = {}
+    data = json.dumps(slot, separators=(",", ":")).encode()
+    try:
+        path.write_bytes(data + b" " * (SETUP_SLOT_SIZE - 1 - len(data)) + b"\n")
+    except OSError as exc:
+        log(f"could not clear {path}: {exc}", force=True)
 
 
 def _machine_description() -> str:
@@ -2176,6 +2223,19 @@ def step_network(state: State):
 
 def step_wifi(state: State) -> None:
     _set_runtime_mac(state.mac)
+    ssid = state.preseed.get("wifi_ssid", "")
+    if ssid and not state.preseed_wifi_tried:
+        state.preseed_wifi_tried = True
+        password = state.preseed.get("wifi_password", "")
+        ui.busy("Wi-Fi", f"Connecting to {ssid}, chosen in Portlin Installer. This can take half a minute.")
+        known = next((n for n in wifi_networks() if n["ssid"] == ssid), None)
+        security = known["security"] if known else ("psk" if password else "open")
+        if security != "enterprise":
+            joined, reason = wifi_connect(ssid, security, password, hidden=known is None)
+            if joined:
+                state.wifi, state.online = joined, True
+                return
+            ui.message("Wi-Fi", f"Could not connect to {ssid}.\n\n{reason}", tone="text")
     while True:
         ui.busy("Wi-Fi", "Looking for networks.")
         networks = wifi_networks()
@@ -4020,6 +4080,7 @@ STEPS = [
 
 def wizard() -> State:
     state = State()
+    load_preseed(state)
     state.candidates = migration_candidates()
     state.luks_device = _luks_device()
     state.has_desktop = _desktop_installed()
@@ -4071,6 +4132,7 @@ def wizard() -> State:
         if state.luks_device and state.change_passphrase:
             step_change_passphrase(state.luks_device)
 
+    clear_preseed()
     SENTINEL.unlink(missing_ok=True)
     run(["systemctl", "disable", "portlin-firstboot.service"], check=False)
 
